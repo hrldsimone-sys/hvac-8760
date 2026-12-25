@@ -1,8 +1,9 @@
 """hvac-8760 计算程序 —— design 合入用 APIRouter（与独立部署版 main.py 同一套逻辑）。
 
 ★ 2026-12-25 合入 design 时对齐主程序约定：
-- S-H15：路由级挂 get_current_active_user 鉴权（主程序所有 calculation-tools 均鉴权）；
 - S-H16：参数/业务校验错误 → 400 中文提示；未预期异常记日志 → 500，不透传 str(e)。
+★ 2026-12-26 按用户要求**免登录**（工具定位为纯计算器，无用户数据、不写库）：
+- 路由不挂 get_current_active_user，manifest auth="none"；前端用裸 fetch 不走 JWT。
 ★ 2026-12-26 补齐与上游 dc-hvac-v4 对齐的能力：
 - 气象上传支持 .xlsx/.xlsm（CMA 逐时气象参数表 / 01_气象参数表 / 任意 9 列工作表）与 .csv；
 - 新增 POST /export?mode=quick|full（移植原版 exporter：9 页比选报表 / 17 页全耦合公式版）。
@@ -15,10 +16,8 @@ import logging
 import uuid
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
-
-from app.core.security import get_current_active_user
 
 from . import engine as eng
 from .excel import exporter as xls
@@ -32,7 +31,7 @@ API_BASE = f"/api/v2/calculation-tools/{CODE}"
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_CUSTOM_WEATHERS = 16
 
-router = APIRouter(prefix=API_BASE, tags=["calculation-tools"], dependencies=[Depends(get_current_active_user)])
+router = APIRouter(prefix=API_BASE, tags=["calculation-tools"])
 
 _CUSTOM_WEATHERS: dict = {}
 
@@ -90,7 +89,7 @@ def manifest():
     return {"code": CODE, "name": "数据中心暖通 8760h 计算", "version": APP_VERSION,
             "description": "逐层负荷校核 + 六大冷源 8760h 逐时耦合（PUE/WUE/CLF/水耗/投资）",
             "entry_url": "/workspace/engineering-calculation/hvac-8760", "api_base": API_BASE,
-            "auth": "bearer",
+            "auth": "none",
             "capabilities": ["load-check", "six-cold-sources", "8760-hourly", "pue-wue-clf",
                              "chief-review", "cop-library", "excel-export-quick", "excel-export-full"],
             "result_linkage": False}

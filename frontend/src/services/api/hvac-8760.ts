@@ -1,29 +1,27 @@
 /**
  * HVAC 8760h — API 服务层
  *
- * ★ 2026-12-25 合入 design 时对齐主程序约定（同 cold-storage.ts / hvac-source-selection.ts）：
- *   统一走 @/lib/api 的 v2Api（baseURL 已含 /api/v2，自带 JWT 注入 + 401 续期拦截器）；
- *   BASE 必须为相对路径（去 /api/v2 前缀），否则二次双前缀 404。
+ * ★ 2026-12-26 按用户要求**免登录**：纯计算器，不依赖 design 的 JWT。
+ *   直接用同源 fetch 打相对路径 /api/v2/...（Next rewrite 代理到后端，见 next.config）；
+ *   后端路由同样不挂鉴权（manifest auth="none"）。不要改回 v2Api（401 会跳登录页）。
  */
-import { v2Api } from "@/lib/api";
+export const BASE = "/api/v2/calculation-tools/hvac-8760";
 
-export const BASE = "/calculation-tools/hvac-8760";
-
-function errMsg(e: unknown, fallback: string): Error {
-  const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-  if (typeof detail === "string" && detail) return new Error(detail);
-  return e instanceof Error ? e : new Error(fallback);
+async function readError(resp: Response, fallback: string): Promise<Error> {
+  const data = await resp.json().catch(() => ({}));
+  const detail = (data as { detail?: unknown }).detail;
+  return new Error(typeof detail === "string" && detail ? detail : `${fallback} (${resp.status})`);
 }
 
 async function request<T>(path: string, body?: unknown): Promise<T> {
-  try {
-    const res = body === undefined
-      ? await v2Api.get(`${BASE}${path}`)
-      : await v2Api.post(`${BASE}${path}`, body);
-    return res.data as T;
-  } catch (e) {
-    throw errMsg(e, `请求失败`);
-  }
+  const resp = await fetch(`${BASE}${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!resp.ok) throw await readError(resp, "请求失败");
+  return (await resp.json()) as T;
 }
 
 // ── 配置类型 ──────────────────────────────────────────────
@@ -155,42 +153,28 @@ export function fetchHourly(config: Config, scheme: string) {
 export async function uploadWeather(file: File, cityName: string, altitude: number) {
   const fd = new FormData();
   fd.append("file", file);
-  try {
-    // axios 1.x 对 FormData 会自动去掉实例默认的 application/json，由浏览器生成带 boundary 的 multipart 头
-    const res = await v2Api.post(
-      `${BASE}/weathers/upload?city_name=${encodeURIComponent(cityName)}&altitude=${altitude}`,
-      fd,
-    );
-    return res.data as { weather_id: string; weather_list: WeatherMeta[] };
-  } catch (e) {
-    throw errMsg(e, "上传失败");
-  }
+  const resp = await fetch(`${BASE}/weathers/upload?city_name=${encodeURIComponent(cityName)}&altitude=${altitude}`, {
+    method: "POST",
+    body: fd,
+  });
+  if (!resp.ok) throw await readError(resp, "上传失败");
+  return (await resp.json()) as { weather_id: string; weather_list: WeatherMeta[] };
 }
 export function fetchManifest() {
   return request<Record<string, unknown>>("/manifest");
 }
 
-/** 导出 Excel：quick = 9 页六方案比选报表（~0.3s）；full = 17 页全耦合公式版（~30s）。 */
+/** 导出 Excel：quick = 9 页六方案比选报表（~1s）；full = 17 页全耦合公式版（~30-60s）。 */
 export async function exportExcel(config: Config, mode: "quick" | "full"): Promise<{ blob: Blob; filename: string }> {
-  try {
-    const res = await v2Api.post(`${BASE}/export?mode=${mode}`, config, { responseType: "blob", timeout: 240_000 });
-    const cd = String(res.headers["content-disposition"] || "");
-    const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
-    let filename = `hvac-8760_${mode}.xlsx`;
-    if (m) { try { filename = decodeURIComponent(m[1]); } catch { /* 保留默认文件名 */ } }
-    return { blob: res.data as Blob, filename };
-  } catch (e) {
-    // 后端错误时 data 是 Blob（JSON 文本），尝试读出 detail
-    const data = (e as { response?: { data?: unknown } })?.response?.data;
-    if (typeof Blob !== "undefined" && data instanceof Blob) {
-      try {
-        const txt = await data.text();
-        const j = JSON.parse(txt) as { detail?: string };
-        if (j?.detail) throw new Error(j.detail);
-      } catch (inner) {
-        if (inner instanceof Error && !(inner instanceof SyntaxError)) throw inner;
-      }
-    }
-    throw errMsg(e, "导出失败");
-  }
+  const resp = await fetch(`${BASE}/export?mode=${mode}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  });
+  if (!resp.ok) throw await readError(resp, "导出失败");
+  const cd = resp.headers.get("content-disposition") || "";
+  const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+  let filename = `hvac-8760_${mode}.xlsx`;
+  if (m) { try { filename = decodeURIComponent(m[1]); } catch { /* 保留默认文件名 */ } }
+  return { blob: await resp.blob(), filename };
 }

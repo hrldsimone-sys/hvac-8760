@@ -52,9 +52,9 @@ frontend/src/
    app.include_router(hvac_8760_router)
    ```
 2. 前端：把 `frontend/src/app/workspace/engineering-calculation/hvac-8760/` 与 `frontend/src/services/api/hvac-8760.ts` 拷到 design 前端同路径；在 `engineering-calculation/page.tsx` 的 `TOOLS` 数组加一张卡片（`code: "hvac-8760"`）。
-3. 依赖：后端 `openpyxl>=3.1.5`、`python-multipart`（导出与上传）；路由级挂 `get_current_active_user` 鉴权，前端走 `@/lib/api` 的 `v2Api`。
+3. 依赖：后端 `openpyxl>=3.1.5`、`python-multipart`（导出与上传）。**本工具免登录**（纯计算器，不写库、无用户数据）：后端路由不挂鉴权（manifest `auth: none`），前端用同源 fetch 打 `/api/v2/...`；若放在 design 的登录态工作台内，还需在 `frontend/src/app/workspace/layout.tsx` 的免登录白名单里放行该路径。
 
-## HTTP 接口（前缀 `/api/v2/calculation-tools/hvac-8760`，全部需登录 JWT）
+## HTTP 接口（前缀 `/api/v2/calculation-tools/hvac-8760`，免登录）
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
